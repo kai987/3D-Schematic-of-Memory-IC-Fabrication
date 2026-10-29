@@ -13,6 +13,7 @@ import { createSceneLabels } from './sceneLabels';
 import { createContextRecovery } from '../lib/contextRecovery';
 import { exportFabGLB } from './exportFab';
 import { createEnvironment } from './createEnvironment';
+import { createDynamicShadowTracker } from './dynamicShadowTracker';
 import type { ModelProfile } from '../data/modelProfiles';
 
 export type SceneView = 'all' | 'fab' | 'probe';
@@ -333,6 +334,9 @@ const FabScene = forwardRef<FabSceneHandle, Props>(function FabScene({ stage, pl
     renderer.domElement.addEventListener('pointerup', pointerUp);
     const diagnostics = new URLSearchParams(window.location.search).has('perf');
     let renderedFrames = 0;
+    let shadowUpdates = 0;
+    const dynamicShadows = createDynamicShadowTracker([model.carrier, ...model.movingParts.map(part => part.object)]);
+    if (diagnostics) container.dataset.contextState = 'ready';
     const stationPoint = (id: number) => {
       const [x, , z] = STATION_POSITIONS[id];
       return new THREE.Vector3(x, 4.5, z > 0 ? 2 : -2);
@@ -388,6 +392,13 @@ const FabScene = forwardRef<FabSceneHandle, Props>(function FabScene({ stage, pl
         else if (part.kind === 'scan') part.object.position.x = (part.object.userData.baseX ?? 0) + Math.sin(t * 1.5) * 0.22;
         else part.object.rotation.y = Math.sin(t * 1.2) * 0.22;
       }
+      // Keep cached shadows during camera/UI-only frames, but update them after
+      // the trolley, suspended FOUP or processing tools actually move.
+      if (dynamicShadows.update()) {
+        renderer.shadowMap.needsUpdate = true;
+        sun.shadow.needsUpdate = true;
+        if (diagnostics) shadowUpdates++;
+      }
       sceneLabels.update(camera, { visible: liveLabels.current, stage: liveStage.current, view: liveView.current });
       renderer.render(scene, camera);
       if (diagnostics) {
@@ -395,6 +406,7 @@ const FabScene = forwardRef<FabSceneHandle, Props>(function FabScene({ stage, pl
         container.dataset.renderCalls = String(renderer.info.render.calls);
         container.dataset.renderTriangles = String(renderer.info.render.triangles);
         container.dataset.labelMeasurements = String(sceneLabels.getMeasurementCount());
+        container.dataset.shadowUpdates = String(shadowUpdates);
       }
       return state.playing || r.transitioning || cameraChanged;
     };
@@ -402,12 +414,14 @@ const FabScene = forwardRef<FabSceneHandle, Props>(function FabScene({ stage, pl
     const recovery = createContextRecovery({
       canvas: renderer.domElement,
       onLost: () => {
+        if (diagnostics) container.dataset.contextState = 'lost';
         demand?.setVisible(false);
         controls.enabled = false;
         setError('contextLost');
         availability.current(false);
       },
       rebuild: () => {
+        if (diagnostics) container.dataset.contextState = 'recovering';
         // Render-target pixels (PMREM and cached shadows) were lost with the
         // context. Three recreates buffers, but these must be rendered again.
         const next = createEnvironment(renderer);
@@ -419,17 +433,22 @@ const FabScene = forwardRef<FabSceneHandle, Props>(function FabScene({ stage, pl
         sun.shadow.mapPass?.dispose(); sun.shadow.mapPass = null;
         renderer.shadowMap.needsUpdate = true;
         sun.shadow.needsUpdate = true;
+        dynamicShadows.invalidate();
         renderer.extensions.has('WEBGL_lose_context');
         if (runtime.current) applyTheme(runtime.current, liveTheme.current);
       },
       onRecovered: () => {
+        if (diagnostics) container.dataset.contextState = 'ready';
         controls.enabled = true;
         setError(null);
         availability.current(true);
         demand?.setVisible(document.visibilityState !== 'hidden');
         invalidate();
       },
-      onFailure: () => { setError('contextLost'); },
+      onFailure: () => {
+        if (diagnostics) container.dataset.contextState = 'lost';
+        setError('contextLost');
+      },
     });
     runtime.current.retryRecovery = () => {
       if (!renderer.getContext().isContextLost()) { void recovery.retry(); return; }

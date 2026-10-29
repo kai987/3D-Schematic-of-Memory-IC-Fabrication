@@ -37,6 +37,10 @@ export function buildFab({ optimizeStatic = true, profile = 'micron' }: { optimi
   group.userData.scope = 'ウェーハ製造工程の分類。切断・組立・封止・製品最終試験は含まない';
   const geometries = new Map<string, THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
+  // Keep ownership separate from graph membership: export preparation or a
+  // caller may detach an instance before the complete model is released.
+  const instances = new Set<THREE.InstancedMesh>();
+  let disposed = false;
   const mat = (color: THREE.ColorRepresentation, metalness = 0.15, roughness = 0.45, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) => {
     const m = new THREE.MeshStandardMaterial({ color, metalness, roughness, ...extra });
     materials.add(m);
@@ -97,6 +101,7 @@ export function buildFab({ optimizeStatic = true, profile = 'micron' }: { optimi
   };
   const repeated = (parent: THREE.Object3D, geo: THREE.BufferGeometry, material: THREE.Material, positions: [number, number, number][], rotation?: THREE.Euler) => {
     const m = new THREE.InstancedMesh(geo, material, positions.length);
+    instances.add(m);
     const dummy = new THREE.Object3D();
     positions.forEach((p, i) => {
       dummy.position.set(...p);
@@ -661,8 +666,16 @@ export function buildFab({ optimizeStatic = true, profile = 'micron' }: { optimi
   return {
     profile, group, stations, labelAnchors, carrier, rail, highlights, movingParts, railPoints, batching,
     dispose: () => {
-      geometries.forEach(geometry => geometry.dispose());
+      if (disposed) return;
+      disposed = true;
+      // Instance matrices have their own WebGL buffers and dispose event,
+      // independent of the geometry/material resources shared by the meshes.
+      instances.forEach(instance => instance.dispose());
+      instances.clear();
+      new Set(geometries.values()).forEach(geometry => geometry.dispose());
+      geometries.clear();
       materials.forEach(material => material.dispose());
+      materials.clear();
       group.clear();
     },
   };

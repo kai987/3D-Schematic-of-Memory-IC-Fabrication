@@ -159,14 +159,37 @@ test('GLB retains process evidence, transport identities and searchable original
   } finally { before.dispose(); after.dispose(); }
 });
 
-test('model disposal releases retained original and new batch geometries exactly once', () => {
-  const model = buildFab();
-  const counts = new Map();
-  model.group.traverse(object => {
-    if (!object.isMesh || counts.has(object.geometry)) return;
-    counts.set(object.geometry, 0);
-    object.geometry.addEventListener('dispose', () => counts.set(object.geometry, counts.get(object.geometry) + 1));
-  });
-  model.dispose();
-  assert.ok([...counts.values()].every(count => count === 1));
+test('model disposal releases all instances, geometries and materials once, including detached resources in both profiles', () => {
+  for (const profile of ['micron', 'kioxia']) for (const optimizeStatic of [false, true]) {
+    const model = buildFab({ profile, optimizeStatic });
+    const resources = new Map();
+    const instances = [];
+    const watch = (resource, kind) => {
+      if (resources.has(resource)) return;
+      const state = { kind, count: 0 };
+      resources.set(resource, state);
+      resource.addEventListener('dispose', () => state.count++);
+    };
+    model.group.traverse(object => {
+      if (!object.isMesh) return;
+      watch(object.geometry, 'geometry');
+      for (const material of Array.isArray(object.material) ? object.material : [object.material]) watch(material, 'material');
+      if (object.isInstancedMesh) {
+        instances.push(object);
+        watch(object, 'instance');
+      }
+    });
+    assert.ok(instances.length > 0);
+    // Simulate graph edits made before model teardown. Ownership must survive
+    // removal of an individual instance, an entire carrier, and selection UI.
+    instances[0].removeFromParent();
+    model.carrier.removeFromParent();
+    model.highlights[0].removeFromParent();
+    // Cleanup can also be re-entered by a resource's synchronous dispose event.
+    instances[0].addEventListener('dispose', () => model.dispose());
+    model.dispose();
+    model.dispose();
+    resources.forEach(({ kind, count }) => assert.equal(count, 1, `${profile}/${optimizeStatic}: ${kind} disposed once`));
+    assert.equal(model.group.children.length, 0);
+  }
 });

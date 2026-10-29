@@ -4,3 +4,10 @@ dist/
 .DS_Store
 
 .sites-checkout/
+
+# Regenerable model exports
+output/
+
+# Browser test artifacts
+/playwright-report/
+/test-results/
