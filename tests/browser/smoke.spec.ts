@@ -42,7 +42,7 @@ async function counter(page: Page, name: 'render-frames' | 'shadow-updates') {
   return Number(await scene(page).getAttribute(`data-${name}`) ?? Number.NaN);
 }
 
-async function settledFrames(page: Page) {
+async function settledFrames(page: Page, timeout = 15_000) {
   let previous = -1;
   let stableObservations = 0;
   await expect.poll(async () => {
@@ -50,7 +50,7 @@ async function settledFrames(page: Page) {
     stableObservations = current > 0 && current === previous ? stableObservations + 1 : 0;
     previous = current;
     return stableObservations;
-  }, { message: 'paused scene stops requesting frames', intervals: [100], timeout: 15_000 }).toBeGreaterThanOrEqual(3);
+  }, { message: 'paused scene stops requesting frames', intervals: [100], timeout }).toBeGreaterThanOrEqual(3);
   return previous;
 }
 
@@ -138,6 +138,10 @@ test('static processing advances the clock without drawing and wakes on the next
 });
 
 test('paused camera motion reuses shadows; a same-stage slider seek redraws the moved FOUP', async ({ page }) => {
+  // Orbit damping takes a fixed number of frames. Mesa software rendering
+  // on Linux CI can take substantially longer to present those frames.
+  const softwareCI = process.env.CI && process.platform === 'linux';
+  if (softwareCI) test.setTimeout(150_000);
   await page.goto('/?perf=1');
   await readyScene(page);
   await expect(scene(page)).toHaveAttribute('data-shadow-updates', /^\d+$/u);
@@ -165,7 +169,7 @@ test('paused camera motion reuses shadows; a same-stage slider seek redraws the 
   await page.mouse.move(x + 65, y - 24, { steps: 4 });
   await page.mouse.up();
   await expect.poll(() => counter(page, 'render-frames')).toBeGreaterThan(framesBeforeOrbit);
-  await settledFrames(page);
+  await settledFrames(page, softwareCI ? 90_000 : 15_000);
   expect(await counter(page, 'shadow-updates')).toBe(shadowBeforeOrbit);
 
   const framesBeforeSeek = await counter(page, 'render-frames');
