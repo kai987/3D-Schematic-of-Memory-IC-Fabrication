@@ -151,7 +151,10 @@ test('compact GLB round-trip retains bounds, triangles, floor material and movin
       cable.position.y = -0.64; cable.scale.y = 0.4;
     }
     const batched = await new GLTFExporter().parseAsync(former, { binary: true, onlyVisible: true });
-    assert.ok(compact.byteLength < batched.byteLength * 0.55, `${compact.byteLength} bytes vs ${batched.byteLength}`);
+    // Both paths now use indexed geometry. Compare with the pre-indexing
+    // compact export budget as well as the current batched representation.
+    assert.ok(compact.byteLength < 2_100_000, `Unexpected export size: ${compact.byteLength}`);
+    assert.ok(compact.byteLength < batched.byteLength, `${compact.byteLength} bytes vs ${batched.byteLength}`);
 
     loaded = (await new GLTFLoader().parseAsync(compact, '')).scene;
     former.updateMatrixWorld(true);

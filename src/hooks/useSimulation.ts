@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DEMO_ROUTE } from '../data/processes';
+import { DEMO_ROUTE } from '../data/modelProfiles';
 import { advancePlayback, STEP_SECONDS, TRANSFER_SECONDS } from '../lib/playback';
 
 export interface SimulationSnapshot { stage: number; previousStage: number; transfer: number; processing: number; playing: boolean; time: number }
@@ -38,9 +38,10 @@ export function useSimulation(suspended = false, route: readonly number[] = DEMO
       const delta = previousTime ? Math.min(0.2, (now - previousTime) / 1000) : 0;
       previousTime = now;
       const next = advancePlayback(positionRef.current.cursor, positionRef.current.elapsed, delta, speed, route.length);
+      const enteredStep = next.cursor !== positionRef.current.cursor;
       positionRef.current = next;
       updateSnapshot(next, !next.ended);
-      if (now - lastPublish > 80 || next.ended) { setPosition(next); lastPublish = now; }
+      if (enteredStep || now - lastPublish > 80 || next.ended) { setPosition(next); lastPublish = now; }
       if (next.ended) { setPlaying(false); return; }
       raf = requestAnimationFrame(frame);
     };

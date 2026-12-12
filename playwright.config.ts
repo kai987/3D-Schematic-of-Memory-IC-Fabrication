@@ -3,6 +3,13 @@ import { defineConfig } from '@playwright/test';
 const port = Number(process.env.FAB_E2E_PORT ?? 4183);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('FAB_E2E_PORT must be a valid TCP port');
 const baseURL = `http://127.0.0.1:${port}`;
+const desktop = { width: 1536, height: 1024 };
+const chromium = {
+  browserName: 'chromium' as const,
+  launchOptions: { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] },
+};
+// On Linux CI the other engines need a display for Mesa's software WebGL.
+const useVirtualDisplay = Boolean(process.env.CI) && process.platform === 'linux';
 
 export default defineConfig({
   testDir: './tests/browser',
@@ -17,19 +24,20 @@ export default defineConfig({
   outputDir: 'test-results',
   use: {
     baseURL,
-    browserName: 'chromium',
+    viewport: desktop,
+    deviceScaleFactor: 1,
     acceptDownloads: true,
     reducedMotion: 'reduce',
     actionTimeout: 15_000,
     navigationTimeout: 30_000,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    // Exercise actual WebGL in CI even when a hardware GPU is unavailable.
-    launchOptions: { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] },
   },
   projects: [
-    { name: 'desktop-chromium', use: { viewport: { width: 1536, height: 1024 }, deviceScaleFactor: 1 } },
-    { name: 'mobile-chromium', grepInvert: /@desktop/u, use: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true } },
+    { name: 'desktop-chromium', use: chromium },
+    { name: 'mobile-chromium', grepInvert: /@desktop/u, use: { ...chromium, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
+    { name: 'desktop-firefox', use: { browserName: 'firefox', headless: !useVirtualDisplay } },
+    { name: 'desktop-webkit', use: { browserName: 'webkit', headless: !useVirtualDisplay } },
   ],
   // Build separately first: this suite checks the production bundle, not HMR.
   webServer: {

@@ -64,7 +64,12 @@ async function openWithControlledClock(page: Page) {
 }
 
 test('fresh defaults and display switches preserve playback; a factory switch resets the workspace', async ({ page }) => {
+  const micronRequests: string[] = [];
+  page.on('request', request => {
+    if (/\/assets\/micron-.*\.js$/u.test(request.url())) micronRequests.push(request.url());
+  });
   await openWithControlledClock(page);
+  expect(micronRequests).toHaveLength(0);
   await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
   await expect(page.locator('html')).toHaveAttribute('data-model', 'kioxia');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'day');
@@ -92,9 +97,10 @@ test('fresh defaults and display switches preserve playback; a factory switch re
   await page.locator('.view-tabs button').nth(1).click();
   await page.locator('.label-toggle').click();
   await profile(page).selectOption('micron');
-  await readyScene(page);
-  await page.clock.runFor(32);
   await expect(page.locator('html')).toHaveAttribute('data-model', 'micron');
+  await readyScene(page);
+  expect(micronRequests).toHaveLength(1);
+  await page.clock.runFor(32);
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
   await expect(stageButton(page, 2)).toHaveAttribute('aria-current', 'step');
@@ -104,6 +110,31 @@ test('fresh defaults and display switches preserve playback; a factory switch re
   await expect(page.locator('.label-toggle')).toHaveAttribute('aria-pressed', 'true');
   expect(await originalCanvas!.evaluate(element => element.isConnected)).toBe(false);
   expect(Number(await slider(page).inputValue())).toBeCloseTo((2 + 1.8 / 6) / 16 * 100, 0);
+
+  await page.clock.resume();
+  await page.reload();
+  await readyScene(page);
+  await expect(profile(page)).toHaveValue('micron');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
+});
+
+test('static processing advances the clock without drawing and wakes on the next transfer', async ({ page }) => {
+  await openWithControlledClock(page);
+  await play(page).click();
+  await page.clock.runFor(400);
+  const frames = await counter(page, 'render-frames');
+  const progress = Number(await slider(page).inputValue());
+  expect(frames).toBeGreaterThan(0);
+  await page.clock.runFor(3200);
+  expect(Number(await slider(page).inputValue())).toBeGreaterThan(progress);
+  expect(await counter(page, 'render-frames')).toBe(frames);
+  const shadows = await counter(page, 'shadow-updates');
+  await page.clock.runFor(850);
+  await expect(stageButton(page, 3)).toHaveAttribute('aria-current', 'step');
+  await page.clock.runFor(100);
+  expect(await counter(page, 'render-frames')).toBeGreaterThan(frames);
+  expect(await counter(page, 'shadow-updates')).toBeGreaterThan(shadows);
 });
 
 test('paused camera motion reuses shadows; a same-stage slider seek redraws the moved FOUP', async ({ page }) => {
@@ -111,10 +142,13 @@ test('paused camera motion reuses shadows; a same-stage slider seek redraws the 
   await readyScene(page);
   await expect(scene(page)).toHaveAttribute('data-shadow-updates', /^\d+$/u);
   await page.locator('.label-toggle').click();
+  const initialShadows = await counter(page, 'shadow-updates');
   await slider(page).focus();
   await slider(page).press('Home');
   await expect(stageButton(page, 0)).toHaveAttribute('aria-current', 'step');
   await expect(play(page)).toHaveAttribute('aria-label', '再生');
+  // A slow GPU can present the initial seek after the React controls change.
+  await expect.poll(() => counter(page, 'shadow-updates')).toBeGreaterThan(initialShadows);
   await settledFrames(page);
   const shadowBeforeOrbit = await counter(page, 'shadow-updates');
   expect(shadowBeforeOrbit).toBeGreaterThan(0);
@@ -179,6 +213,7 @@ test('real GLB downloads describe the selected factory, language and evidence se
     { profile: 'micron', locale: 'zh', sourceCount: 13, memoryType: 'DRAM', button: '保存 GLB' },
   ]) {
     await profile(page).selectOption(selected.profile);
+    await expect(page.locator('html')).toHaveAttribute('data-model', selected.profile);
     await language(page).selectOption(selected.locale);
     await readyScene(page);
     const downloadPromise = page.waitForEvent('download');
@@ -188,7 +223,9 @@ test('real GLB downloads describe the selected factory, language and evidence se
     expect(await download.failure()).toBeNull();
     const file = await download.path();
     expect(file).not.toBeNull();
-    const metadata = glbMetadata(await readFile(file!));
+    const bytes = await readFile(file!);
+    expect(bytes.length).toBeLessThan(2_200_000);
+    const metadata = glbMetadata(bytes);
     expect(metadata.profile).toBe(selected.profile);
     expect(metadata.language).toBe(selected.locale);
     expect(metadata.memoryType).toBe(selected.memoryType);

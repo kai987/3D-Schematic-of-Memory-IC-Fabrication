@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { optimizeStaticMeshes } from './optimizeStaticMeshes.ts';
+import { indexGeometry } from './indexGeometry.ts';
 import type { StaticBatchStats } from './optimizeStaticMeshes.ts';
 import type { ModelProfile } from '../data/modelProfiles.ts';
 
@@ -64,7 +65,11 @@ export function buildFab({ optimizeStatic = true, profile = 'micron' }: { optimi
     red: mat('#dd7e6e', 0.18, 0.4), fluid: mat('#6cd4d4', 0.12, 0.22, { transparent: true, opacity: 0.7 }),
   };
   const cached = <T extends THREE.BufferGeometry>(key: string, make: () => T) => {
-    if (!geometries.has(key)) geometries.set(key, make());
+    if (!geometries.has(key)) {
+      const geometry = make();
+      indexGeometry(geometry);
+      geometries.set(key, geometry);
+    }
     return geometries.get(key)!;
   };
   const mesh = (parent: THREE.Object3D, geo: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) => {

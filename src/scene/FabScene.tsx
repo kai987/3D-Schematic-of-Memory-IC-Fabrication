@@ -14,6 +14,7 @@ import { createContextRecovery } from '../lib/contextRecovery';
 import { exportFabGLB } from './exportFab';
 import { createEnvironment } from './createEnvironment';
 import { createDynamicShadowTracker } from './dynamicShadowTracker';
+import { fitOverview } from './fitOverview';
 import type { ModelProfile } from '../data/modelProfiles';
 
 export type SceneView = 'all' | 'fab' | 'probe';
@@ -241,7 +242,7 @@ const FabScene = forwardRef<FabSceneHandle, Props>(function FabScene({ stage, pl
       camera.updateProjectionMatrix();
     }
     controls.update();
-    let environment: THREE.WebGLRenderTarget;
+    let environment: THREE.WebGLRenderTarget | null;
     try {
       environment = createEnvironment(renderer);
     } catch {
@@ -287,11 +288,8 @@ const FabScene = forwardRef<FabSceneHandle, Props>(function FabScene({ stage, pl
 
     const resize = () => {
       const { width, height } = container.getBoundingClientRect();
-      const aspect = width / Math.max(height, 1);
-      const span = aspect < 1.05 ? 33 / aspect : 22;
-      camera.left = -span * aspect / 2; camera.right = span * aspect / 2;
-      camera.top = span / 2; camera.bottom = -span / 2;
-      camera.updateProjectionMatrix();
+      if (width <= 0 || height <= 0) return;
+      fitOverview(camera, width, height);
       renderer.setSize(width, height);
       sceneLabels.resize(width, height);
       invalidate();
@@ -385,8 +383,10 @@ const FabScene = forwardRef<FabSceneHandle, Props>(function FabScene({ stage, pl
           }
         }
       }
+      let toolMoving = false;
       for (const part of model.movingParts) {
         if (part.stage !== state.stage || !state.playing || state.transfer < 1) continue;
+        toolMoving = true;
         const t = state.time;
         if (part.kind === 'spin') part.object.rotation.y = t * 1.3;
         else if (part.kind === 'scan') part.object.position.x = (part.object.userData.baseX ?? 0) + Math.sin(t * 1.5) * 0.22;
@@ -408,14 +408,26 @@ const FabScene = forwardRef<FabSceneHandle, Props>(function FabScene({ stage, pl
         container.dataset.labelMeasurements = String(sceneLabels.getMeasurementCount());
         container.dataset.shadowUpdates = String(shadowUpdates);
       }
-      return state.playing || r.transitioning || cameraChanged;
+      // The simulation clock continues during static processing. Its next
+      // stage change wakes the demand loop for the next carrier transfer.
+      return (state.playing && state.transfer < 1) || toolMoving || r.transitioning || cameraChanged;
     };
     demand = createDemandLoop({ requestFrame: requestAnimationFrame, cancelFrame: cancelAnimationFrame, render: animate });
+    const releaseRenderTargets = () => {
+      scene.environment = null;
+      environment?.dispose();
+      environment = null;
+      sun.shadow.map?.dispose(); sun.shadow.map = null;
+      sun.shadow.mapPass?.dispose(); sun.shadow.mapPass = null;
+    };
     const recovery = createContextRecovery({
       canvas: renderer.domElement,
       onLost: () => {
         if (diagnostics) container.dataset.contextState = 'lost';
         demand?.setVisible(false);
+        // Release handles while the old context is lost. WebKit rejects
+        // attempts to delete them from the restored context.
+        releaseRenderTargets();
         controls.enabled = false;
         setError('contextLost');
         availability.current(false);
@@ -424,13 +436,9 @@ const FabScene = forwardRef<FabSceneHandle, Props>(function FabScene({ stage, pl
         if (diagnostics) container.dataset.contextState = 'recovering';
         // Render-target pixels (PMREM and cached shadows) were lost with the
         // context. Three recreates buffers, but these must be rendered again.
-        const next = createEnvironment(renderer);
-        const previous = environment;
-        environment = next;
-        scene.environment = next.texture;
-        previous.dispose();
-        sun.shadow.map?.dispose(); sun.shadow.map = null;
-        sun.shadow.mapPass?.dispose(); sun.shadow.mapPass = null;
+        if (environment) releaseRenderTargets();
+        environment = createEnvironment(renderer);
+        scene.environment = environment.texture;
         renderer.shadowMap.needsUpdate = true;
         sun.shadow.needsUpdate = true;
         dynamicShadows.invalidate();
@@ -482,7 +490,7 @@ const FabScene = forwardRef<FabSceneHandle, Props>(function FabScene({ stage, pl
       observer.disconnect();
       controls.dispose();
       model.dispose();
-      environment.dispose(); sun.shadow.dispose(); renderer.dispose();
+      releaseRenderTargets(); renderer.dispose();
       renderer.domElement.remove();
       runtime.current = null;
     };

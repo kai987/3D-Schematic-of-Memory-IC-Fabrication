@@ -36,6 +36,6 @@ WebGL中断時は描画と進度の時計を止める。復旧時は環境光・
 
 工場版の選択と経路は `src/data/modelProfiles.ts`、四日市の3言語データと8資料は `src/data/kioxiaProcesses.ts`、Fab15の13資料と日本語データは `src/data/processes.ts` に置く。`src/data/localizedProcesses.ts` は選択工場のデータを返し、Fab15の英語・中国語説明を保持する。四日市用模式図は `src/data/nandWaferLabels.ts` と `src/components/NandWaferDiagram.tsx`、工場別の画面文言と比較説明は `src/i18n/profileUI.ts` で管理する。
 
-単体回帰は形状・資料・翻訳・保存・描画制御に加え、全インスタンスの解放、破棄の冪等性と再入、動的陰影の更新とキャッシュを対象とする。Nodeは `.nvmrc` とCIで統一し、pushとpull requestで単体回帰・ビルド・Chromiumのブラウザ検証を実行する。現在版の受入確認では、既定の四日市表示、工場切替時の初期化、言語・昼夜切替時の状態保持、工場別の資料、両版のGLB出力を確認する。WebGL中断・復旧の制御は回帰テストで確認し、実ブラウザでの中断試験を行った版と環境をREADMEに記録する。以前のMicron版の検証記録はREADMEに過去の記録として残し、四日市版や工場切替の検証結果として扱わない。
+単体回帰は形状・資料・翻訳・保存・描画制御に加え、全インスタンスの解放、破棄の冪等性と再入、動的陰影の更新とキャッシュを対象とする。Nodeは `.nvmrc` とCIで統一し、pushとpull requestで単体回帰・ビルド・Chromium・Firefox・WebKitのブラウザ検証を実行する。現在版の受入確認では、既定の四日市表示、工場切替時の初期化、言語・昼夜切替時の状態保持、工場別の資料、両版のGLB出力を確認する。WebGL中断・復旧の制御は回帰テストで確認し、実ブラウザでの中断試験を行った版と環境をREADMEに記録する。以前のMicron版の検証記録はREADMEに過去の記録として残し、四日市版や工場切替の検証結果として扱わない。
 
 現在の受入条件は本ファイルと工場別の公開資料に基づく。

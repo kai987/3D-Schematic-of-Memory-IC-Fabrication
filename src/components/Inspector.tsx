@@ -1,13 +1,12 @@
 import { memo } from 'react';
 import { useI18n } from '../i18n/LocaleContext';
-import WaferDiagram from './WaferDiagram';
 import Icon from './Icon';
 import TransportInspector from './TransportInspector';
 import { getTransportContent } from '../data/transport';
 import type { TransportItemId } from '../data/transport';
 
 export default memo(function Inspector({ stage, onFocus, transport, onDismissTransport }: { stage: number; onFocus: () => void; transport: TransportItemId | null; onDismissTransport: () => void }) {
-  const { locale, profile, stages, sources, evidenceLabels, text: { inspector: text } } = useI18n();
+  const { WaferDiagram, locale, profile, stages, sources, evidenceLabels, text: { inspector: text } } = useI18n();
   const selected = stages[stage];
   return <aside className="inspector" aria-label={transport ? getTransportContent(locale, profile).selectionLabel : text.label} data-transport-selection={transport ?? undefined}>
     {transport ? <TransportInspector itemId={transport} onBack={onDismissTransport} /> : null}
@@ -24,7 +23,7 @@ export default memo(function Inspector({ stage, onFocus, transport, onDismissTra
     </div>
     <p className="explanation-label">{text.role}</p>
     <p className="description">{selected.description}</p>
-    <WaferDiagram stage={stage} />
+    <WaferDiagram stage={stage} locale={locale} />
     <div className="properties">
       <div><span>{text.change}</span><strong>{text.changes[stage]}</strong></div>
       <div><span>{text.check}</span><strong>{text.checks[stage]}</strong></div>

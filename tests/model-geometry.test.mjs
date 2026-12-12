@@ -4,6 +4,29 @@ import * as THREE from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { buildFab, STATION_POSITIONS } from '../src/scene/buildFab.ts';
+import { fitOverview } from '../src/scene/fitOverview.ts';
+
+test('overview keeps the entire projected floor inside portrait, square and landscape canvases', () => {
+  const camera = new THREE.OrthographicCamera(-20, 20, 12, -12, 0.1, 200);
+  camera.position.set(10, 24.1, 32);
+  camera.lookAt(0, 1.1, 0);
+  camera.updateMatrixWorld();
+  const model = buildFab();
+  try {
+    const floor = model.group.getObjectByName('学習用クリーンルーム床・模式寸法');
+    const bounds = new THREE.Box3().setFromObject(floor);
+    for (const [width, height] of [[320, 420], [1049, 1000], [1050, 1000], [720, 600], [1500, 700]]) {
+      fitOverview(camera, width, height);
+      const projected = bounds.clone().applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix);
+      for (const axis of ['x', 'y']) {
+        assert.ok(projected.min[axis] > -1 && projected.max[axis] < 1, `${width}×${height}: ${axis}`);
+      }
+    }
+    camera.zoom = 2.8;
+    fitOverview(camera, 800, 600);
+    assert.equal(camera.zoom, 2.8);
+  } finally { model.dispose(); }
+});
 
 if (!globalThis.FileReader) globalThis.FileReader = class {
   readAsArrayBuffer(blob) { blob.arrayBuffer().then(result => { this.result = result; this.onloadend?.(); }); }

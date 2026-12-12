@@ -1,6 +1,7 @@
 import type { Locale } from '../i18n/types.ts';
-import { DEMO_ROUTE } from './processes.ts';
 import { KIOXIA_DEMO_ROUTE } from './kioxiaProcesses.ts';
+
+export const DEMO_ROUTE = [0, 1, 2, 3, 4, 1, 5, 6, 7, 2, 3, 4, 1, 6, 7, 8];
 
 export type ModelProfile = 'micron' | 'kioxia';
 
